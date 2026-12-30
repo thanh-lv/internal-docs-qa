@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Internal Docs Q&amp;A</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f7f8fa,#0f1419);--card:light-dark(#fff,#182029);--ink:light-dark(#141820,#e8ecf1);--quiet:light-dark(#5b6573,#9aa6b4);--line:light-dark(#e2e6ec,#2a3440);--accent:#2f6fde}
+*{box-sizing:border-box}body{margin:0;font:16px/1.55 system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+main{max-width:860px;margin:0 auto;padding:28px 18px 60px}
+h1{font-size:28px;margin:0 0 4px}p.sub{color:var(--quiet);margin:0 0 20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+label{font-size:13px;color:var(--quiet);display:block;margin-bottom:4px}
+input,textarea,select{width:100%;font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:transparent;color:inherit}
+textarea{min-height:80px;resize:vertical}
+button{font:600 15px system-ui;padding:10px 18px;border:0;border-radius:8px;background:var(--accent);color:#fff;cursor:pointer;min-height:44px}
+button:disabled{opacity:.6}.row{display:flex;gap:10px;align-items:end;flex-wrap:wrap}.row>*{flex:1 1 200px}
+.answer{white-space:pre-wrap;font-size:17px}.cite{font-size:14px;border-left:3px solid var(--accent);padding:6px 10px;margin:8px 0;color:var(--quiet)}
+.meta{font-size:13px;color:var(--quiet);margin-top:10px}.err{color:#d33}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:left;padding:6px 4px;border-bottom:1px solid var(--line)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Internal Docs Q&amp;A</h1>
+  <p class="sub">Ask questions about your company documents. Answers come only from documents your API key can read, with citations.</p>
+
+  <div class="card">
+    <label for="key">API key</label>
+    <select id="key">
+      <option value="dev-hr-key">dev-hr-key (member · hr, general)</option>
+      <option value="dev-eng-key">dev-eng-key (member · engineering, general)</option>
+      <option value="dev-admin-key">dev-admin-key (admin · all teams)</option>
+    </select>
+    <p class="meta">Demo keys from .env.example. Try asking the engineering question with the HR key: it can't see the runbook.</p>
+  </div>
+
+  <form class="card" id="ask">
+    <label for="q">Question</label>
+    <textarea id="q" required minlength="3" maxlength="1000">How many days of annual leave do I get?</textarea>
+    <div class="row" style="margin-top:10px">
+      <select id="examples" aria-label="Example questions">
+        <option value="">Example questions…</option>
+        <option>How many days of annual leave do I get?</option>
+        <option>When should we roll back a production deploy?</option>
+        <option>Can I paste customer data into an AI tool?</option>
+        <option>What are the core hours for remote work?</option>
+        <option>What is the parking fee at the Tokyo office?</option>
+      </select>
+      <button id="go" type="submit" style="flex:0 0 auto">Ask</button>
+    </div>
+  </form>
+
+  <div class="card" id="out" hidden></div>
+
+  <div class="card">
+    <div class="row"><strong style="flex:1">Documents you can read</strong><button type="button" id="refresh" style="flex:0 0 auto">Refresh</button></div>
+    <table><thead><tr><th>Title</th><th>Team</th><th>Chunks</th></tr></thead><tbody id="docs"></tbody></table>
+  </div>
+</main>
+<script>
+{
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const call = async (url, opts = {}) => {
+    const res = await fetch(url, { ...opts, headers: { 'content-type': 'application/json', 'x-api-key': $('#key').value, ...(opts.headers || {}) } });
+    const body = res.status === 204 ? null : await res.json();
+    if (!res.ok) throw new Error(body?.error || res.statusText);
+    return body;
+  };
+
+  $('#examples').addEventListener('change', (e) => { if (e.target.value) $('#q').value = e.target.value; });
+
+  $('#ask').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const out = $('#out');
+    out.hidden = false;
+    out.textContent = 'Thinking…';
+    $('#go').disabled = true;
+    try {
+      const r = await call('/api/ask', { method: 'POST', body: JSON.stringify({ question: $('#q').value }) });
+      out.innerHTML =
+        `<div class="answer">${esc(r.answer)}</div>` +
+        r.citations.map((c) => `<div class="cite"><strong>${esc(c.title)}</strong> · ${esc(c.citation)} · score ${c.score}<br>${esc(c.excerpt)}…</div>`).join('') +
+        `<div class="meta">${r.grounded ? 'Grounded in documents' : 'Not found in documents'} · tool calls: ${r.toolCalls.map((t) => esc(t.name)).join(', ') || 'none'} · tokens: ${r.usage.chat.promptTokens + r.usage.chat.completionTokens + r.usage.embedding.promptTokens} · cost $${r.costUsd}</div>`;
+    } catch (err) {
+      out.innerHTML = `<span class="err">${esc(err.message)}</span>`;
+    } finally {
+      $('#go').disabled = false;
+    }
+  });
+
+  const loadDocs = async () => {
+    try {
+      const { documents } = await call('/api/documents');
+      $('#docs').innerHTML = documents.map((d) => `<tr><td>${esc(d.title)}</td><td>${esc(d.team)}</td><td>${d.chunks}</td></tr>`).join('') || '<tr><td colspan="3">No documents</td></tr>';
+    } catch (err) {
+      $('#docs').innerHTML = `<tr><td colspan="3" class="err">${esc(err.message)}</td></tr>`;
+    }
+  };
+  $('#refresh').addEventListener('click', loadDocs);
+  $('#key').addEventListener('change', loadDocs);
+  loadDocs();
+}
+</script>
+</body>
+</html>

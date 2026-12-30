@@ -1,0 +1,9 @@
+[
+  { "question": "How many days of annual leave do I get?", "teams": ["hr", "general"], "expectDocument": "leave-policy" },
+  { "question": "When do I need a doctor's note for sick leave?", "teams": ["hr", "general"], "expectDocument": "leave-policy" },
+  { "question": "What are the core hours for remote work?", "teams": ["engineering", "general"], "expectDocument": "remote-work" },
+  { "question": "When should we roll back a production deploy?", "teams": ["engineering", "general"], "expectDocument": "deployment-runbook" },
+  { "question": "Can I paste customer data into an AI tool?", "teams": ["engineering", "general"], "expectDocument": "it-security" },
+  { "question": "When should we roll back a production deploy?", "teams": ["hr", "general"], "expectDocument": null },
+  { "question": "What is the parking fee at the Tokyo office?", "teams": ["*"], "expectDocument": null }
+]
